@@ -1,330 +1,250 @@
-// src/components/ChatWidget.jsx
-import React, { useState, useRef, useEffect } from 'react';
-
-const DEFAULT_API_URL = 'http://localhost:4000/api/chat';
-const DEFAULT_STREAM_API_URL = 'http://localhost:4000/api/chat/stream';
+import { useState, useRef, useEffect } from 'react'
+import { SendHorizontal, Square, RotateCcw, MessagesSquare, ArrowUpRight, Sparkles } from 'lucide-react'
+import { channels, request } from '../api.js'
+import { Feedback } from './Shared.jsx'
 
 export default function ChatWidget({
-  apiUrl = DEFAULT_API_URL,
-  streamApiUrl = DEFAULT_STREAM_API_URL,
+  bot = 'support',
+  items = [],
+  info = {},
+  compose,
+  apiUrl = '/api/chat',
+  streamApiUrl = '/api/chat/stream',
   useStreaming = true,
-  title = 'Chat Widget',
-  welcomeMessage = '안녕하세요! 뭐든 물어보세요 🙂',
-  width = 360,
-  height = 500,
 }) {
-  // 브라우저마다 고정 userId 하나 만들기 (localStorage 활용)
-  const [userId] = useState(() => {
-    if (typeof window === 'undefined') return 'anon';
+  const [turns, setTurns] = useState([])
+  const [draft, setDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [aiInput, setAI] = useState('')
+  const controller = useRef(null)
+  const list = useRef(null)
+  const input = useRef(null)
 
-    const key = 'chat_widget_user_id';
-    const existing = window.localStorage.getItem(key);
-    if (existing) return existing;
-
-    const random =
-      'user_' +
-      (window.crypto?.randomUUID
-        ? window.crypto.randomUUID()
-        : Date.now().toString(36));
-    window.localStorage.setItem(key, random);
-    return random;
-  });
-
-  const [messages, setMessages] = useState([
-    { id: 1, role: 'bot', content: welcomeMessage },
-  ]);
-  const [text, setText] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
-  const listRef = useRef(null);
-
-  // 새 메시지 생길 때마다 아래로 스크롤
+  useEffect(() => () => controller.current?.abort(), [])
   useEffect(() => {
-    if (listRef.current) {
-      listRef.current.scrollTop = listRef.current.scrollHeight;
+    const panel = list.current
+    if (panel) panel.scrollTop = panel.scrollHeight
+  }, [turns, aiInput])
+  function cancel() {
+    controller.current?.abort()
+    controller.current = null
+    setBusy(false)
+  }
+  function stop() {
+    cancel()
+    setTurns((rows) =>
+      rows.map((t) => (t.pending ? { ...t, pending: false, issue: '답변 받기를 멈췄습니다.' } : t)),
+    )
+  }
+  async function send(text, ai = false) {
+    const message = text.trim()
+    if (!message || busy || controller.current) return
+    const current = new AbortController()
+    controller.current = current
+    const key = crypto.randomUUID()
+    function update(patch) {
+      if (current.signal.aborted) return
+      setTurns((prior) => prior.map((row) => (row.key === key ? { ...row, ...patch } : row)))
     }
-  }, [messages]);
-
-  const effectiveStreamUrl =
-    streamApiUrl || apiUrl.replace('/api/chat', '/api/chat/stream');
-
-  // 일반(논-스트리밍) 호출
-  const callChatApi = async (message, history) => {
-    const url = apiUrl;
-
-    if (!url) {
-      await new Promise((r) => setTimeout(r, 300));
-      return `너가 보낸 말: "${message}"`;
-    }
-
+    setAI('')
+    if (message === draft.trim()) setDraft('')
+    setTurns((prior) => [...prior.slice(-39), { key, message, pending: true, reply: '' }])
+    setBusy(true)
     try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          message,
-          history,
-          userId,
-        }),
-      });
-
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+      const body = { bot, message, ...(ai ? { ai: true, consent: true } : {}) }
+      if (!useStreaming) {
+        const data = await request(apiUrl, { body, signal: current.signal })
+        update({ ...data, pending: false })
+        return
       }
-
-      const data = await res.json();
-
-      if (typeof data.reply === 'string') {
-        return data.reply;
+      const response = await request(streamApiUrl, { body, stream: true, signal: current.signal })
+      if (!response.body || !response.headers.get('content-type')?.startsWith('text/plain'))
+        throw new Error('서버 주소를 확인해 주세요.')
+      const headers = response.headers
+      const metadata = {
+        source: headers.get('x-answer-source'),
+        faq: headers.get('x-article'),
+        revision: Number(headers.get('x-revision')),
+        related: (headers.get('x-related') || '').split(',').filter(Boolean),
       }
-
-      return JSON.stringify(data);
-    } catch (err) {
-      console.error(err);
-      return '응답을 불러오는 중 오류가 발생했어.';
-    }
-  };
-
-  // 스트리밍 호출
-  const callChatApiStream = async (message, history, onPartial) => {
-    const url = effectiveStreamUrl;
-
-    if (!url) {
-      // 스트림 URL 없으면 일반 호출 fallback
-      const full = await callChatApi(message, history);
-      onPartial(full);
-      return full;
-    }
-
-    try {
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          message,
-          history,
-          userId,
-        }),
-      });
-
-      if (!res.ok || !res.body) {
-        throw new Error(`HTTP ${res.status}`);
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+      let reply = ''
+      try {
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          reply += value
+          update({ reply, ...metadata })
+        }
+      } catch {
+        throw new Error('답변이 중단되었습니다. 아래 내용은 일부만 도착했습니다.')
       }
-
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let fullText = '';
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        const chunk = decoder.decode(value, { stream: true });
-        if (!chunk) continue;
-        fullText += chunk;
-        onPartial(fullText);
+      if (!reply) throw new Error('답변이 비어 있습니다.')
+      update({ reply, pending: false, ...metadata })
+    } catch (error) {
+      update({ issue: error.message, pending: false })
+    } finally {
+      if (controller.current === current) {
+        controller.current = null
+        setBusy(false)
+        if (document.activeElement === document.body) input.current?.focus()
       }
-
-      return fullText;
-    } catch (err) {
-      console.error('stream error:', err);
-      const fallback = await callChatApi(message, history);
-      onPartial(fallback);
-      return fallback;
     }
-  };
-
-  const sendMessage = async () => {
-    const trimmed = text.trim();
-    if (!trimmed || isLoading) return;
-
-    const userMsg = {
-      id: Date.now(),
-      role: 'user',
-      content: trimmed,
-    };
-    const botId = Date.now() + 1;
-
-    // API에 보낼 history는 "현재까지 메시지 + 방금 보낸 유저 메시지"
-    const historyForApi = [...messages, userMsg];
-
-    // 화면에는 유저 메시지 + 빈 봇 말풍선 추가
-    setMessages((prev) => [
-      ...prev,
-      userMsg,
-      { id: botId, role: 'bot', content: '' },
-    ]);
-
-    setText('');
-    setIsLoading(true);
-
-    if (useStreaming) {
-      // 스트리밍 버전
-      await callChatApiStream(trimmed, historyForApi, (partial) => {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.id === botId ? { ...m, content: partial } : m
-          )
-        );
-      });
-      setIsLoading(false);
-    } else {
-      // 논-스트리밍 버전
-      const replyText = await callChatApi(trimmed, historyForApi);
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === botId ? { ...m, content: replyText } : m
-        )
-      );
-      setIsLoading(false);
-    }
-  };
-
-  const handleKeyDown = (e) => {
-    // 한글 입력 조합 중일 때는 무시
-    if (e.nativeEvent.isComposing) return;
-
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      sendMessage();
-    }
-  };
+  }
 
   return (
-    <div
-      style={{
-        width,
-        height,
-        border: '1px solid #ddd',
-        borderRadius: 12,
-        display: 'flex',
-        flexDirection: 'column',
-        overflow: 'hidden',
-        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, sans-serif',
-        backgroundColor: '#fafafa',
-      }}
-    >
-      {/* 헤더 */}
-      <div
-        style={{
-          padding: '10px 14px',
-          borderBottom: '1px solid #eee',
-          backgroundColor: '#ffffff',
-          fontWeight: 600,
-        }}
-      >
-        {title}
+    <section className="chat" aria-label="도움말 채팅">
+      <div className="subhead">
+        <span>
+          <i className="light" />
+          {channels[bot]}
+        </span>
+        <button
+          type="button"
+          className="quiet"
+          disabled={!turns.length}
+          onClick={() => {
+            cancel()
+            setTurns([])
+            setAI('')
+          }}
+        >
+          <RotateCcw size={15} />
+          대화 지우기
+        </button>
       </div>
-
-      {/* 메시지 리스트 */}
-      <div
-        ref={listRef}
-        style={{
-          flex: 1,
-          overflowY: 'auto',
-          padding: '12px',
-        }}
-      >
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            style={{
-              display: 'flex',
-              justifyContent: m.role === 'user' ? 'flex-end' : 'flex-start',
-              marginBottom: 8,
-            }}
-          >
-            <div
-              style={{
-                maxWidth: '75%',
-                padding: '8px 10px',
-                borderRadius: 12,
-                fontSize: 14,
-                lineHeight: 1.4,
-                whiteSpace: 'pre-wrap',
-                backgroundColor: m.role === 'user' ? '#DCF8C6' : '#ffffff',
-                border: '1px solid #e5e5e5',
-              }}
-            >
-              {m.content || (m.role === 'bot' && isLoading ? '...' : '')}
-            </div>
-          </div>
-        ))}
-
-        {/* 논-스트리밍 모드에서만 "답변 작성 중..." 버블 표시하고 싶으면 이렇게:
-        {!useStreaming && isLoading && (
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'flex-start',
-              marginBottom: 8,
-            }}
-          >
-            <div
-              style={{
-                maxWidth: '75%',
-                padding: '8px 10px',
-                borderRadius: 12,
-                fontSize: 13,
-                lineHeight: 1.4,
-                backgroundColor: '#e5e7eb',
-                border: '1px solid #d1d5db',
-                color: '#4b5563',
-              }}
-            >
-              답변 작성 중...
-            </div>
+      <div className="thread" ref={list} role="log" aria-label="대화 내용" aria-busy={busy}>
+        <div className="by">
+          <img src="/letter.svg" width="22" height="22" alt="" />
+          {info.name} 도우미
+        </div>
+        <p className="bubble">
+          어떤 점이 궁금하세요?
+          <br />한 번에 한 가지씩 도움말에서 찾아드려요.
+        </p>
+        {!turns.length && (
+          <div className="suggestions">
+            {items.slice(0, 3).map((item) => (
+              <button type="button" key={item.id} onClick={() => send(item.q)}>
+                {item.q}
+                <ArrowUpRight size={16} />
+              </button>
+            ))}
           </div>
         )}
-        */}
+        {turns.map((t) => {
+          const related = t.related?.map((id) => items.find((item) => item.id === id)).filter(Boolean) || []
+          const article = items.find((item) => item.id === t.faq)
+          const unresolved = ['guide', 'suggest'].includes(t.source)
+          return (
+            <div key={t.key} className="turn">
+              <p className="bubble mine">
+                <span className="sr">내 질문 </span>
+                {t.message}
+              </p>
+              <div className="by">
+                {t.source === 'ai' ? <Sparkles size={16} /> : <MessagesSquare size={16} />}
+                {t.source === 'ai'
+                  ? 'AI 답변 · 정확성을 확인해 주세요'
+                  : t.source === 'faq'
+                    ? '도움말 답변'
+                    : info.name + ' 도우미'}
+              </div>
+              {(t.reply || t.pending) && <p className="bubble">{t.reply || '답변을 준비하고 있어요…'}</p>}
+              {t.issue ? (
+                <div className="suggestions">
+                  <p role="alert" className="error">
+                    {t.issue}
+                  </p>
+                  <button disabled={busy} type="button" onClick={() => send(t.message)}>
+                    도움말에서 다시 찾기
+                  </button>
+                </div>
+              ) : null}
+              {article && !t.pending && (
+                <>
+                  {' '}
+                  <p className="cite">출처 · {article.q}</p>
+                  <Feedback article={{ id: t.faq, revision: t.revision }} />
+                </>
+              )}
+              {unresolved && !t.pending && !t.issue && (
+                <div className="suggestions">
+                  {related.map((item) => (
+                    <button type="button" disabled={busy} key={item.id} onClick={() => send(item.q)}>
+                      {item.q}
+                      <ArrowUpRight size={15} />
+                    </button>
+                  ))}
+                  {info.inbox && (
+                    <button type="button" onClick={() => compose(t.message)}>
+                      이 질문으로 문의 쓰기
+                    </button>
+                  )}
+                  {info.ai && (
+                    <button type="button" disabled={busy} onClick={() => setAI(t.message)}>
+                      <Sparkles size={15} />
+                      AI에 물어보기
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
       </div>
-
-      {/* 입력창 */}
-      <div
-        style={{
-          borderTop: '1px solid #eee',
-          padding: '8px',
-          backgroundColor: '#ffffff',
+      {aiInput && (
+        <div className="permission">
+          <strong>이 질문만 OpenAI에 보낼까요?</strong>
+          <p>{aiInput}</p>
+          <small>
+            질문과 관련 공개 도움말을 보냅니다. 개인정보를 빼 주세요. 이전 대화는 전송하지 않습니다.
+          </small>
+          <div className="line">
+            <button type="button" className="soft small" onClick={() => setAI('')}>
+              취소
+            </button>
+            <button type="button" className="fill small" onClick={() => send(aiInput, true)}>
+              동의하고 보내기
+            </button>
+          </div>
+        </div>
+      )}
+      <form
+        className="compose"
+        onSubmit={(e) => {
+          e.preventDefault()
+          send(draft)
         }}
       >
-        <div style={{ display: 'flex', gap: 8 }}>
+        <div className="textline">
           <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="메시지를 입력하고 Enter를 눌러 보내세요 (Shift+Enter 줄바꿈)"
+            ref={input}
             rows={2}
-            style={{
-              flex: 1,
-              resize: 'none',
-              fontSize: 14,
-              padding: '6px 8px',
-              borderRadius: 8,
-              border: '1px solid #ddd',
-              outline: 'none',
+            maxLength={800}
+            aria-label="질문 입력"
+            placeholder="궁금한 내용을 입력하세요"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault()
+                send(draft)
+              }
             }}
           />
-          <button
-            onClick={sendMessage}
-            disabled={isLoading}
-            style={{
-              padding: '0 14px',
-              borderRadius: 8,
-              border: 'none',
-              backgroundColor: '#4F46E5',
-              color: 'white',
-              fontWeight: 600,
-              fontSize: 14,
-              cursor: isLoading ? 'default' : 'pointer',
-              opacity: isLoading ? 0.6 : 1,
-            }}
-          >
-            {isLoading ? '생성 중...' : '보내기'}
-          </button>
+          {busy ? (
+            <button type="button" aria-label="응답 중단" className="send" onClick={stop}>
+              <Square size={17} />
+            </button>
+          ) : (
+            <button disabled={!draft.trim()} aria-label="질문 보내기" className="send">
+              <SendHorizontal size={20} />
+            </button>
+          )}
         </div>
-      </div>
-    </div>
-  );
+        <p className="hint">일반 대화는 저장되지 않아요. 개인정보는 적지 마세요.</p>
+      </form>
+    </section>
+  )
 }

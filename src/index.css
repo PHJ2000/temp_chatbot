@@ -1,23 +1,174 @@
-/* src/index.css */
-
 :root {
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  line-height: 1.5;
+  font-family:
+    'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans CJK KR', system-ui, sans-serif;
+  font-size: 16px;
+  color: #182c29;
+  background: #fff;
+  line-height: 1.6;
   font-weight: 400;
-  color: #111827;
-  background-color: #f3f4f6;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --dark: #143e35;
+  --ink: #152b27;
+  --accent: #005744;
+  --soft: #e8f4ec;
+  --pale: #f4f8f5;
+  --muted: #526761;
+  --line: #dce6e1;
+  --err: #9d382a;
+  letter-spacing: -0.024em;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
 }
-
-*,
-*::before,
-*::after {
+* {
   box-sizing: border-box;
 }
-
-body {
+body,
+h1,
+h2,
+h3,
+p,
+form {
   margin: 0;
 }
-
-#root {
-  min-height: 100vh;
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+button,
+input,
+textarea,
+select {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  max-width: 100%;
+}
+button,
+a {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+button,
+select {
+  cursor: pointer;
+}
+button {
+  line-height: 1.45;
+  font-weight: 600;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+button:hover:not(:disabled),
+a:hover {
+  text-decoration: none;
+}
+button:disabled {
+  cursor: default;
+  color: #677872;
+  background: #ebefed;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 3px solid #347bcd;
+  outline-offset: 3px;
+}
+:where(a) {
+  text-decoration: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+input,
+select,
+textarea {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid #c2d1cb;
+  background: white;
+  padding: 12px 14px;
+  border-radius: 11px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+input::placeholder,
+textarea::placeholder {
+  color: #657871;
+  opacity: 1;
+}
+textarea {
+  resize: vertical;
+}
+label {
+  display: grid;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 700;
+}
+label input,
+label select,
+label textarea {
+  font-size: 16px;
+}
+button svg,
+svg.lucide {
+  flex-shrink: 0;
+  stroke-width: 1.9;
+}
+h1,
+h2,
+h3 {
+  letter-spacing: -0.043em;
+  line-height: 1.35;
+  font-weight: 750;
+}
+h1 {
+  font-size: 30px;
+}
+h2 {
+  font-size: 24px;
+}
+h3 {
+  font-size: 19px;
+}
+time,
+small,
+.hint {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+[hidden] {
+  display: none !important;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+::selection {
+  background: #caefe0;
+  color: #00362a;
+}
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  a {
+    transition:
+      background-color 0.14s,
+      color 0.14s,
+      border-color 0.14s,
+      box-shadow 0.14s;
+  }
 }

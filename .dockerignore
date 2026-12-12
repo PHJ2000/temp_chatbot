@@ -1,0 +1,12 @@
+*
+!package.json
+!package-lock.json
+!server.mjs
+!lib/
+!tools/
+!configs/
+!src/
+!public/
+!index.html
+!vite.config.js
+!LICENSE

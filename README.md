@@ -1,338 +1,100 @@
-# React Chat Widget + LangChain 템플릿
+# 답장 · 작은 팀을 위한 고객센터
 
-서비스에 **챗봇(고객센터 / 개발 도우미 등)** 을 빠르게 붙이기 위한 템플릿입니다.
+검색 가능한 도움말, 사이트에 넣는 채팅 위젯과 비공개 문의함을 한 서버에서 운영합니다. 로그인 없이 질문할 수 있고, 상담원 답변은 고객 본인이 가진 조회 코드로 확인합니다. 쇼핑과 개발 가이드 채널이 기본으로 들어 있습니다.
 
-- 프론트: React 플로팅 채팅 위젯
-- 백엔드: Node + Express + LangChain + OpenAI (`gpt-5-nano` 기준)
-- 주요 기능:
-  - 멀티 봇 지원 (`support` / `dev` 등)
-  - 봇별 system prompt / history 길이 설정
-  - 봇별 FAQ 기반 간단 RAG 컨텍스트
-  - 욕설 필터 + LLM 모더레이션
-  - `userId` 기반 JSONL 로그
-  - 스트리밍 UX (답변이 타이핑되듯이 점점 나옴)
+## 5분 체험
 
----
-
-## 1. 요구사항
-
-- Node.js 18+
-- npm
-- OpenAI API 키 (`OPENAI_API_KEY`)
-
----
-
-## 2. 설치 & 실행
-
-### 2-1. 의존성 설치
+Node.js 22.16 이상(22 계열) 또는 24 LTS와 npm이 필요합니다. 서버는 로컬 SQLite를 사용합니다. Node 버전에 따라 `node:sqlite` 실험 기능 경고가 보일 수 있습니다.
 
 ```bash
-npm install
-```
-
-### 2-2. OpenAI API 키 설정
-
-```bash
-export OPENAI_API_KEY="YOUR_OPENAI_API_KEY"
-```
-
-> 운영 환경에서는 `.env` 또는 인프라 환경변수 기능을 사용하세요.
-
-### 2-3. 프론트 실행
-
-```bash
-npm run dev
-```
-
-- 접속: http://localhost:5173
-
-### 2-4. 백엔드 실행
-
-```bash
-node server.mjs
-```
-
-콘솔에 예를 들어 다음과 같이 출력되면 정상입니다.
-
-```text
-LangChain Chat API server listening on http://localhost:4000 (default max_history=...)
-```
-
----
-
-## 3. 폴더 구조 (요약)
-
-```text
-.
-├── src
-│   ├── App.jsx
-│   └── components
-│       ├── ChatWidget.jsx          # 재사용 가능한 채팅 위젯
-│       └── FloatingChatLauncher.jsx# 플로팅 버튼 + 위젯 래퍼
-├── server.mjs                      # Express + LangChain 백엔드
-├── configs
-│   ├── chatConfig.json             # 기본 봇 설정 (fallback)
-│   ├── support.json                # 고객센터 봇 설정
-│   ├── dev.json                    # 개발 도우미 봇 설정
-│   ├── faq_support.json            # 고객센터 FAQ
-│   └── faq_dev.json                # 개발 도우미 FAQ
-└── logs
-    └── chat.log                    # JSONL 로그 (실행 후 생성)
-```
-
----
-
-## 4. 프론트엔드
-
-### 4-1. ChatWidget.jsx
-
-재사용 가능한 채팅 위젯입니다. 주요 props만 정리합니다.
-
-- `apiUrl` (기본값: `http://localhost:4000/api/chat`)
-  - 일반(논-스트리밍) API 주소 (`POST /api/chat`)
-- `streamApiUrl` (기본값: `http://localhost:4000/api/chat/stream`)
-  - 스트리밍 API 주소 (`POST /api/chat/stream`)
-  - 지정하지 않으면 `apiUrl` 기준으로 자동 추론합니다.
-- `useStreaming` (`true` / `false`)
-  - `true` 인 경우 서버 스트리밍을 사용해 답변이 점점 채워지는 UX 제공
-- `title`, `welcomeMessage`, `width`, `height`
-  - UI 관련 설정
-
-동작 개요:
-
-- 브라우저마다 `localStorage` 로 고정 `userId` 생성
-- 프론트에서 `messages`(history)를 유지하고, 매 요청 시 `message`, `history`, `userId` 를 함께 서버로 전송
-- 스트리밍 모드:
-  - 봇 말풍선을 미리 하나 만든 뒤
-  - 서버에서 들어오는 텍스트를 누적하며 해당 말풍선 내용을 업데이트
-
-### 4-2. FloatingChatLauncher.jsx
-
-우측 하단 플로팅 버튼 + 봇 선택 탭 + ChatWidget 을 묶은 컴포넌트입니다.
-
-동작:
-
-- 플로팅 버튼 클릭 → 채팅창 열기 / 닫기
-- 상단 탭에서 봇 선택:
-  - `고객센터` → `bot=support`
-  - `개발도우미` → `bot=dev`
-- 선택된 봇에 따라:
-  - API URL (`/api/chat?bot=...`)
-  - 타이틀 / 웰컴 메시지가 변경됩니다.
-
-기존 React 서비스에 붙이려면:
-
-1. `ChatWidget.jsx`, `FloatingChatLauncher.jsx` 를 복사
-2. 서비스 레이아웃(예: App, Layout)에 다음처럼 추가:
-
-```jsx
-import FloatingChatLauncher from './components/FloatingChatLauncher';
-
-function AppLayout() {
-  return (
-    <>
-      {/* 기존 페이지 내용 */}
-      <FloatingChatLauncher />
-    </>
-  );
-}
-```
-
-3. 백엔드 주소가 다르면 `FloatingChatLauncher` 내부의 `apiUrl` 생성 부분만 실제 서버 주소로 수정하면 됩니다.
-
----
-
-## 5. 백엔드 (server.mjs)
-
-백엔드는 Express + LangChain 기반이며, 주요 역할은 다음과 같습니다.
-
-- OpenAI Chat 모델(gpt-5-nano) 호출
-- 멀티 봇 설정 / FAQ 로딩
-- 욕설/모더레이션 필터
-- FAQ 기반 컨텍스트 부여
-- 일반 응답 `/api/chat`
-- 스트리밍 응답 `/api/chat/stream`
-- JSONL 로그 기록
-
-### 5-1. 엔드포인트 정리
-
-#### 1) POST /api/chat
-
-- 쿼리 파라미터
-  - `bot`: `support`, `dev` 등
-    - 없으면 기본 설정(`chatConfig.json`) 사용
-- 요청 바디 예시:
-
-```json
-{
-  "message": "배송 언제 와요?",
-  "history": [
-    { "id": 1, "role": "bot", "content": "안녕하세요! 뭐든 물어보세요 🙂" },
-    { "id": 2, "role": "user", "content": "ㅎㅇ" }
-  ],
-  "userId": "user_abc123"
-}
-```
-
-- 응답 예시:
-
-```json
-{
-  "reply": "일반 배송은 결제 완료 후 2~3일 정도 소요됩니다. ..."
-}
-```
-
-#### 2) POST /api/chat/stream
-
-- 쿼리/바디 형식은 `/api/chat` 과 동일 (`bot`, `message`, `history`, `userId`)
-- 응답:
-  - `Content-Type: text/plain`
-  - chunked transfer 로 텍스트가 여러 조각으로 전송
-- 구현:
-  - LangChain으로 전체 답변을 한 번 호출한 뒤
-  - 서버에서 문자열을 일정 길이로 잘라 `res.write()` 로 순차 전송
-  - 프론트는 `ReadableStream` 으로 읽으면서 말풍선 내용을 계속 업데이트
-
----
-
-## 6. 설정 (configs/)
-
-### 6-1. 기본 설정 – chatConfig.json
-
-```json
-{
-  "name": "default_bot",
-  "system_prompt": "너는 한국어로 답하는 일반 어시스턴트이다. 사용자 질문에 정중하고 간결하게 답해라.",
-  "max_history": 8
-}
-```
-
-- `system_prompt`: 기본 봇의 역할/톤
-- `max_history`: LLM에 넘길 최근 메시지 개수
-
-### 6-2. 봇별 설정 – support.json / dev.json
-
-예시: `support.json`
-
-```json
-{
-  "name": "support_bot",
-  "system_prompt": "너는 한국어로 답하는 이커머스 고객센터 챗봇이다. 사용자의 배송, 환불, 결제, 계정 관련 문의에만 집중해서 답해라. 서비스 정책에 어긋나는 요구는 정중히 거절하고, 모르는 내용은 추측하지 말고 모른다고 말해라.",
-  "max_history": 10
-}
-```
-
-예시: `dev.json`
-
-```json
-{
-  "name": "dev_helper_bot",
-  "system_prompt": "너는 한국어로 답하는 개발자 도우미이다. 프론트엔드, 백엔드, 인프라, 배포, 디버깅 등 개발 관련 질문에만 답해라. 코드 예시는 간단하고 핵심만 보여주고, 모르는 내용은 추측하지 말고 모른다고 말해라.",
-  "max_history": 6
-}
-```
-
-새 봇 추가 방법:
-
-1. `configs/mybot.json` 파일 생성
-2. 프론트에서 `apiUrl="/api/chat?bot=mybot"` 형태로 호출
-3. 필요하다면 `configs/faq_mybot.json` 으로 FAQ도 추가
-
-### 6-3. FAQ 파일 – faq_support.json / faq_dev.json
-
-형식 예시:
-
-```json
-[
-  {
-    "q": "배송은 얼마나 걸리나요?",
-    "a": "일반 배송은 결제 완료 후 2~3일(영업일 기준) 정도 소요됩니다.",
-    "tags": ["배송", "배송기간", "언제", "얼마나"]
-  }
-]
-```
-
-- `tags` 에 실제 사용자가 입력할 법한 키워드를 넣으면 매칭이 잘 됩니다.
-- 서버에서는 유저 메시지와 `tags` 를 단순 포함 여부로 점수화하고, 가장 점수가 높은 FAQ 하나를 LLM에 전달하는 컨텍스트로 사용합니다.
-
----
-
-## 7. 모더레이션 / 욕설 필터
-
-### 7-1. 키워드 필터
-
-`server.mjs` 상단에 `bannedKeywords` 배열이 있습니다.
-
-```js
-const bannedKeywords = [
-  "시발",
-  "씨발",
-  "씹팔",
-  "좆",
-  "병신",
-  "꺼져",
-  "개새끼",
-  "ㅅㅂ",
-  "존나"
-];
-```
-
-- 메시지에 위 단어들이 포함되면:
-  - LLM 호출 없이 즉시 차단 메시지 반환
-
-### 7-2. LLM 모더레이션
-
-키워드 필터를 통과한 메시지에 대해서는, LangChain + ChatOpenAI 로 추가 모더레이션을 수행합니다.
-
-- 시스템 프롬프트로:
-  - 혐오 표현, 성적 콘텐츠, 자해 조장, 극단적 폭력, 불법 행위 요청 등 여부 판단
-  - 출력: `"OK"` 또는 `"BLOCK"` 한 단어만
-- 결과가 `BLOCK` 이면 차단, 애매한 경우도 기본적으로 차단 쪽으로 처리하도록 구현할 수 있습니다.
-
----
-
-## 8. 로그 (logs/chat.log)
-
-`logs/chat.log` 는 JSONL 형식으로 한 줄당 하나의 기록이 쌓입니다.
-
-예시:
-
-```json
-{"ts":"2025-11-26T05:00:00.123Z","bot":"support","userId":"user_abc123","source":"model","message":"배송 얼마나 걸려?","reply":"일반 배송은 결제 완료 후 2~3일 정도 소요됩니다.","historyLength":2,"faqMatched":"배송은 얼마나 걸리나요?"}
-{"ts":"2025-11-26T05:01:10.456Z","bot":"support","userId":"user_abc123","source":"filter_keyword","message":"시발","reply":"부적절하거나 정책에 맞지 않는 내용이라 답변할 수 없어."}
-```
-
-주요 필드:
-
-- `ts`: ISO 타임스탬프
-- `bot`: `support`, `dev` 등
-- `userId`: 프론트에서 생성된 사용자 ID
-- `source`: `model`, `filter_keyword`, `filter_llm`, `model_stream_fake` 등
-- `message`: 유저 입력
-- `reply`: 최종 응답
-- `historyLength`: 해당 시점의 history 길이
-- `faqMatched`: 매칭된 FAQ 질문(`q`) 또는 `null`
-
----
-
-## 9. 다른 서비스에서 활용하는 패턴
-
-### 9-1. 이 리포를 그대로 사용하는 경우
-
-1. 이 리포를 복제
-2. `configs/*.json` 파일만 서비스에 맞게 수정
-3. 서버 배포 (Node + `server.mjs`)
-4. 프론트 빌드:
-
-```bash
+npm ci --ignore-scripts
 npm run build
+npm run admin
+npm start
 ```
 
-- `dist/` 를 실제 서비스 프론트에 서빙하거나, 별도 서브도메인으로 띄워서 iframe / 스크립트로 붙일 수 있습니다.
+1. `npm run admin`이 **한 번만** 보여 주는 운영 키를 비밀번호 관리자에 보관합니다. 운영 키가 없으면 검색과 채팅만 열립니다.
+2. [도움센터](http://127.0.0.1:4000/)에서 ‘무료 배송’으로 검색하거나 채팅을 엽니다. 일반 채팅은 서버에 대화 내역을 적지 않습니다.
+3. ‘문의 남기기’로 가상 질문을 보내고 **DJ-로 시작하는 조회 코드**를 복사하거나 파일로 보관합니다. 운영자도 분실한 코드를 복구할 수 없습니다.
+4. 다른 창에서 [운영 화면](http://127.0.0.1:4000/admin)에 운영 키로 로그인합니다. ‘답변 대기’에서 문의를 열어 답변합니다.
+5. 고객 창에서 ‘내 문의’로 돌아가 코드를 입력합니다. ‘새로고침’으로 최신 답장을 읽고, 이어서 묻거나 종료·삭제합니다. 메일이나 문자 알림은 발송하지 않습니다.
 
-### 9-2. 기존 서비스에 “위젯만” 붙이는 경우
+개발 서버는 `npm run dev`로 실행합니다. 같은 포트에서 API와 Vite가 동작합니다. 빌드된 `dist`와 서버가 포함된 실행 ZIP은 `npm ci --omit=dev --ignore-scripts` 후 운영 키를 만들고 `npm start`만 실행할 수 있습니다.
 
-1. 프론트 리포에 `ChatWidget.jsx`, `FloatingChatLauncher.jsx` 복사
-2. 백엔드 리포에 `server.mjs` 를 참고해 `/api/chat`, `/api/chat/stream` 로직만 이식
-3. 프론트 레이아웃에 `<FloatingChatLauncher />` 추가
-4. CORS / 도메인 / HTTPS 설정만 맞춰주면 바로 사용 가능합니다.
+## 내 서비스로 바꾸기
+
+- **공개 전 필수 점검**. 기본 글의 요금, 배송, 반품과 주문 절차는 가상 상점 예시입니다. 운영 화면의 ‘도움말’에서 실제 정책으로 교체하거나 비공개로 전환합니다. 이 앱은 주문 시스템을 조회·환불하지 않습니다.
+- 초기 데이터는 `configs/faq_support.json`과 `configs/faq_dev.json`에서 빈 DB에 한 번만 들어갑니다. 운영 중에는 관리 화면에서 작성·편집합니다. 같은 채널에 중복된 질문을 등록할 수 없고 저장하면 해당 글의 평가 횟수가 초기화됩니다. 공개 문서만 검색과 채팅에 사용합니다.
+- 질문, 주제, 검색어와 띄어쓰기를 정규화합니다. 단일 질문이 확실히 맞으면 원문과 출처를 보여 주고, 여러 주제가 섞이면 선택지를 돌려줍니다. 요금이나 이용 조건은 운영자가 검토한 원문을 사용하세요.
+- 계정 1개를 쓰는 소규모 단일 서버용입니다. 운영 키를 다른 사람에게 배포하지 마세요. 여러 상담원에게 각기 다른 권한이나 감사 기록이 필요하다면 별도 인증·권한 체계가 필요합니다.
+
+### 설정
+
+예시를 참고해 서버 전용 환경 변수를 지정합니다. `.env` 파일은 자동으로 읽지 않습니다. 사용할 때는 `node --env-file=.env tools/admin.mjs`, `node --env-file=.env server.mjs`처럼 같은 설정으로 실행하세요. 키는 브라우저 번들, 설치 코드, 소스 관리에 넣지 않습니다.
+
+| 변수 | 기본값과 용도 |
+| --- | --- |
+| `SITE_NAME` | 답장. 서비스 표시 이름, 최대 24자 |
+| `HOST` · `PORT` | 127.0.0.1 · 4000 |
+| `PUBLIC_ORIGIN` | 외부에 노출되는 정확한 HTTPS 출처. 경로와 마지막 빗금은 제외 |
+| `EMBED_ORIGINS` | 상담창을 허용할 HTTPS 출처를 쉼표로 구분. 기본은 같은 사이트 |
+| `TRUST_PROXY_IP` | 직접 연결을 수락하는 신뢰할 프록시 IP 한 개. 기본은 연결 상대 주소로 제한 |
+| `DATA_DIR` | ./data. DB 및 운영 키의 SHA-256 보관 폴더 |
+| `RETENTION_DAYS` | 마지막 활동 후 30일, 1~365일 |
+| `DAPJANG_ADMIN_KEY` | 선택. 무작위 32자 이상의 키를 서버 환경에서 공급하면 파일보다 먼저 적용 |
+| `ENABLE_AI` · `OPENAI_API_KEY` | 기본 꺼짐. true와 서버 키를 함께 설정해야 사용 가능 |
+| `OPENAI_MODEL` · `AI_DAILY_LIMIT` | gpt-5-nano, UTC 하루 50회. 전송 실패와 검토 거절도 할당량에 포함 |
+
+운영 키를 분실했을 때는 서버를 정지한 뒤 `operator.sha256`만 비공개 보관 위치로 이동하고 `npm run admin`으로 새 키를 발급하세요. 환경 변수로 공급 중이라면 해당 변수를 교체합니다. 재시작하면 이전 키가 무효가 됩니다. 기존 문의와 문서는 유지됩니다. 운영 탭은 새로고침하거나 30분간 조작하지 않으면 키를 잊습니다.
+
+### 사이트에 붙이기
+
+1. 상담 서버에 `PUBLIC_ORIGIN=https://help.example.org`와 `EMBED_ORIGINS=https://shop.example.org`를 설정해 재시작합니다.
+2. 운영 화면에서 ‘위젯 설치’를 열어 채널을 선택합니다. 가게 사이트의 HTML에 아래처럼 추가합니다.
+
+```html
+<script defer src="https://help.example.org/widget.js" data-bot="support"></script>
+```
+
+버튼을 누를 때만 별도 프레임을 불러옵니다. 접었다 다시 열면 같은 페이지에서 대화가 유지됩니다. 스크립트 허용이 어려운 환경에서는 `/widget?bot=dev` 같은 주소를 제목이 있는 iframe 또는 별도 링크로 제공합니다. 호스트 페이지의 CSP가 상담 서버를 허용해야 합니다. 인라인 스타일 제약이 있으면 호스트에서 발급한 nonce를 스크립트에 적용하거나 iframe 자체를 사용하세요.
+
+## 운영 방식과 한계
+
+**개인정보**. 일반 채팅은 최근 40회만 화면 메모리에 둡니다. 문의 작성 시 제목과 새로 입력한 내용을 고객의 동의 후 SQLite에 저장합니다. 연락처와 주문번호를 요구하지 않습니다. 전화번호 등 일부 형식은 채팅에서 걸러지지만 완전한 개인정보 제거 장치로 간주하지 마세요. 실제 문의를 받기 전에 운영 주체, 보관 기간, 처리 목적, 이용자 권리를 알리고 관련 절차를 준비하세요.
+
+**조회 코드**. URL에는 넣지 않습니다. 브라우저에서 난수로 생성하고 서버에는 해시만 저장합니다. 코드를 가진 사람은 문의와 답변을 읽거나 삭제할 수 있습니다. 내려받은 텍스트 파일도 비공개로 보관하세요. 종료된 문의는 읽기만 가능하고 고객이 삭제할 수 있습니다. 기한이 지나면 조회를 막고 기동 시점과 한 시간마다 정리합니다. 백업이나 파일 시스템 수준의 사본까지 자동 삭제되지는 않습니다.
+
+**외부 AI 선택**. 설정을 켜도 일반 질문은 내부 자료만 씁니다. 불확실한 질문에서 사용자가 ‘AI에 물어보기 → 동의하고 보내기’를 누르면 이번 질문을 [OpenAI 검토 API](https://developers.openai.com/api/docs/guides/moderation/)로 보냅니다. 통과하면 질문과 관련 공개 자료를 [Responses API](https://developers.openai.com/api/reference/resources/responses/methods/create/)에 `store: false`로 전송합니다. [스트리밍](https://developers.openai.com/api/docs/guides/streaming-responses/)으로 출력하며 과거 대화·조회 코드·상담 티켓은 보내지 않습니다. 외부 처리와 API 비용이 발생할 수 있습니다. 모델은 부정확한 내용을 말할 수 있고 생성 도중 출력은 사전 검토되지 않습니다. 실제 모델과 설정 조합은 운영 전 별도로 평가하세요.
+
+**인터넷에 연결하기 전**. HTTPS 프록시 뒤에서만 공개하세요. 허용한 출처와 Host 헤더가 같아야 합니다. 프록시가 임의의 전달 헤더를 버리고 직접 확인한 연결 주소를 넣는 경우에만 `TRUST_PROXY_IP`를 지정합니다. 본문·Authorization 헤더와 응답을 수집하는 로그를 끕니다. API 제한은 서버 한 프로세스 기준입니다. 문의는 IP당 시간당 8건, AI는 분당 6건입니다. 공용망에서는 제한을 공유할 수 있습니다. 추가 트래픽 제한과 모니터링은 프록시에서 설정하세요.
+
+### Docker와 백업
+
+```bash
+docker build -t dapjang:1 .
+docker run --name dapjang -p 127.0.0.1:4000:4000 \
+  --env-file .env.production -v dapjang_data:/srv/data -v dapjang_backups:/srv/backups \
+  --security-opt no-new-privileges --cap-drop ALL --read-only dapjang:1
+```
+
+`.env.production`에는 실제 `PUBLIC_ORIGIN`과 안전하게 생성한 `DAPJANG_ADMIN_KEY`를 지정합니다. 이미지의 `HOST=0.0.0.0`, `PORT=4000`, `DATA_DIR=/srv/data`는 유지하세요. HTTPS 프록시는 공개 Host를 유지하고 채팅 응답 버퍼링을 끕니다. 헬스체크는 `/healthz`입니다. 단일 쓰기 인스턴스와 영속 로컬 볼륨만 지원합니다. 네트워크 파일 시스템에 DB를 두지 마세요.
+
+- `npm run backup` 또는 `docker exec dapjang node tools/backup.mjs`가 라이브 DB 사본을 만들고 무결성과 관계를 검사합니다. `BACKUP_DIR` 기본값은 `./backups`입니다. 백업은 평문입니다. 별도 접근 제어와 암호화, 보존 기한을 적용합니다.
+- 복구할 때는 서버를 정지하고 현재 데이터 폴더 전체를 먼저 보존합니다. 비어 있는 새 폴더에 검증된 사본을 `dapjang.sqlite` 이름으로 넣습니다. 예전 `-wal`, `-shm` 파일을 섞지 않습니다. 새 `DATA_DIR`에 운영 키를 다시 설정하고 비공개 환경에서 문의 건수, 내용, 공개 문서를 확인한 후 서비스로 전환합니다.
+- 구버전 `logs/chat.log`는 읽거나 이관하지 않습니다. 예전 로그에 원문이 들어 있을 수 있으므로 별도 확인하고 정책에 맞게 정리하세요.
+
+## 개발 및 검증
+
+```bash
+npm run lint
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
+```
+
+기존 Chrome은 `PLAYWRIGHT_CHANNEL=chrome`을 지정할 수 있습니다. 브라우저 테스트가 루프백 41472·41473 포트를 쓰므로 프록시를 사용한다면 `NO_PROXY=127.0.0.1,localhost`를 지정합니다. 테스트는 격리된 DB와 모의 AI를 사용합니다.
+
+`POST /api/chat`은 `{ "bot": "support", "message": "배송비가 얼마인가요?" }`에 답변, 출처 유형과 문서 ID를 반환합니다. `POST /api/chat/stream`은 UTF-8 텍스트와 `X-Answer-Source`, `X-Article`를 보냅니다. 기존 템플릿의 임의 봇 파일명, 외부 출처 호출, 브라우저별 userId 로그와 클라이언트 history 전달은 제거했습니다. 다른 사이트에는 위젯을 사용하세요. 상담 API 예제는 [HTTP 검사](tests/http.test.mjs), 실제 사용 과정은 [브라우저 검사](e2e/desk.spec.mjs)에 있습니다.
+
+MIT 라이선스는 [LICENSE](LICENSE)를 참고하세요.

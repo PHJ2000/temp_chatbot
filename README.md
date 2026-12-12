@@ -43,7 +43,7 @@ npm start
 | `RETENTION_DAYS` | 마지막 활동 후 30일, 1~365일 |
 | `DAPJANG_ADMIN_KEY` | 선택. 무작위 32자 이상의 키를 서버 환경에서 공급하면 파일보다 먼저 적용 |
 | `ENABLE_AI` · `OPENAI_API_KEY` | 기본 꺼짐. true와 서버 키를 함께 설정해야 사용 가능 |
-| `OPENAI_MODEL` · `AI_DAILY_LIMIT` | gpt-5-nano, UTC 하루 50회. 전송 실패와 검토 거절도 할당량에 포함 |
+| `OPENAI_MODEL` · `AI_DAILY_LIMIT` | [gpt-6-luna](https://developers.openai.com/api/docs/models/gpt-6-luna/), UTC 하루 50회. 전송 실패와 검토 거절도 할당량에 포함 |
 
 운영 키를 분실했을 때는 서버를 정지한 뒤 `operator.sha256`만 비공개 보관 위치로 이동하고 `npm run admin`으로 새 키를 발급하세요. 환경 변수로 공급 중이라면 해당 변수를 교체합니다. 재시작하면 이전 키가 무효가 됩니다. 기존 문의와 문서는 유지됩니다. 운영 탭은 새로고침하거나 30분간 조작하지 않으면 키를 잊습니다.
 

@@ -216,3 +216,36 @@ test('login throttle and disabled ticket intake do not expose credentials', asyn
   for (let i = 0; i < 8; i++) assert.equal((await get('/api/admin/inbox')).status, 401)
   assert.equal((await get('/api/admin/inbox')).status, 429)
 })
+
+test('SDK serializes the configured default model and parses a synthetic Responses event stream', async (t) => {
+  const { default: OpenAI } = await import('openai')
+  const { settings } = await import('../lib/common.mjs')
+  const sent = []
+  const ai = new OpenAI({
+    apiKey: 'test-fixture',
+    maxRetries: 0,
+    baseURL: 'https://stub.invalid/v1',
+    fetch: async (url, options) => {
+      const body = JSON.parse(options.body)
+      sent.push(body)
+      if (String(url).endsWith('/moderations')) return Response.json({ results: [{ flagged: false }] })
+      assert.ok(String(url).endsWith('/responses'))
+      const records = [
+        { type: 'response.output_text.delta', delta: '한글 ' },
+        { type: 'response.output_text.delta', delta: '답변' },
+        { type: 'response.completed' },
+      ]
+      const sse = records
+        .map((data) => 'event: ' + data.type + '\ndata: ' + JSON.stringify(data) + '\n\n')
+        .join('')
+      return new Response(sse, { headers: { 'content-type': 'text/event-stream' } })
+    },
+  })
+  const { get } = await session(t, { ai, config: { model: settings({}).model } })
+  const res = await get('/api/chat/stream', { message: '새로운 질문', ai: true, consent: true })
+  assert.equal(await res.text(), '한글 답변')
+  assert.equal(sent[0].model, 'omni-moderation-latest')
+  assert.equal(sent[1].model, 'gpt-6-luna')
+  assert.deepEqual(sent[1].reasoning, { effort: 'none' })
+  assert.equal(sent[1].store, false)
+})
